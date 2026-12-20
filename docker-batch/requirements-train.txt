@@ -1,2 +1,0 @@
--r requirements-ml.txt
-boto3==1.38.27
