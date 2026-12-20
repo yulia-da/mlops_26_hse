@@ -1,6 +1,8 @@
 *
-!train.py
-!app.py
-!requirements-ml.txt
-!requirements-train.txt
-!requirements-api.txt
+!requirements.txt
+!docker-batch/
+docker-batch/*
+!docker-batch/train.py
+!docker-api/
+docker-api/*
+!docker-api/app.py
