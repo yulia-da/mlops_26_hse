@@ -12,3 +12,7 @@ secretkeys.py
 data/
 artifacts/
 model.pkl
+mlflow.db
+mlruns/
+mlartifacts/
+.venv312/
