@@ -1,12 +1,12 @@
 services:
   train:
     extends:
-      file: compose.train.yaml
+      file: ../docker-batch/compose.train.yaml
       service: train
   api:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: docker-api/Dockerfile.api
     environment:
       MODEL_PATH: /artifacts/model.pkl
     volumes:
