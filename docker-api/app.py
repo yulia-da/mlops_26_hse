@@ -32,7 +32,7 @@ class PredictionOutput(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    model_path = Path("/artifacts/model.pkl")
+    model_path = Path(os.getenv("MODEL_PATH", "/artifacts/model.pkl"))
     with model_path.open("rb") as file:
         app.state.model = pickle.load(file)
     yield
