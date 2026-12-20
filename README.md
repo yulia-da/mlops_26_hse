@@ -1,117 +1,126 @@
-# mlops_26_hse
-## Airbnb London Price
 
-Проект по ML/DLOps. Модель предсказывает цену одной ночи для лондонского объявления Airbnb в фунтах стерлингов (GBP). Используются координаты, район, тип жилья и комнаты, вместимость, количество ванных, спален, кроватей и минимальный срок аренды.
+# Airbnb London Price
 
-Исходный CSV Inside Airbnb содержит 20 151 строку и 8 986 объявлений. Разбиение по listing_id оставляет примерно 20% объявлений для теста.
+Проект по ML/DLOps для прогнозирования стоимости одной ночи в Airbnb в Лондоне (GBP).
 
-## Что где находится
+Для обучения используются данные Inside Airbnb: 20 151 строка и 8 986 уникальных объявлений. Модель учитывает расположение, тип жилья, вместимость, количество комнат и минимальный срок аренды.
 
-| Файл | Назначение |
+## Структура проекта
+
+| Директория | Назначение |
 | --- | --- |
-| `01_training.ipynb` | Загрузка, разбиение, предобработка, обучение модели и сравнение с медианой |
-| `02_pipeline.ipynb` | Обучение sklearn Pipeline, сохранение в pickle, загрузка и проверка прогнозов |
-| `train.py` | Чтение CSV, разбиение, предобработка, обучение и запись `model.pkl` |
-| `app.py` | FastAPI и `POST /predict` |
-| `Dockerfile.train`, `Dockerfile.api` | Образы обучения и API |
-| `compose.train.yaml` | Отдельный batch-запуск сервиса `train` |
-| `compose.yaml` | Совместный запуск `train` и `api` с общим Docker volume |
+| `training/` | Анализ данных и обучение модели |
+| `pipeline/` | Построение и сохранение sklearn Pipeline |
+| `docker-batch/` | Обучение модели в Docker |
+| `docker-api/` | API для получения прогнозов |
+| `mlflow/` | Логирование и сравнение экспериментов |
+| `tests/` | Автоматические тесты |
+| `.github/workflows/` | CI на базе GitHub Actions |
+| `streamlit/` | Дашборд для анализа прогнозов |
 
-## Данные и доступ к S3
+## Установка зависимостей
 
-По умолчанию `train.py` и ноутбуки читают `s3://mlops26-course-bucket/prepared/listings.csv` через boto3. Доступ настраивается файлом `secretkeys.py` в корне проекта:
-
-```python
-# secretkeys.py
-KEY_ID = "ВАШ_ACCESS_KEY_ID"
-ACCESS_KEY = "ВАШ_SECRET_ACCESS_KEY"
-```
-
-## Docker Compose
-
-Выполняйте команды из корня проекта с запущенным Docker. Файл `secretkeys.py` должен лежать рядом с `compose.yaml`.
-
-### Только обучение
+Python 3.12.
 
 ```bash
-docker compose -f compose.train.yaml up --build --exit-code-from train
+python -m pip install -r requirements.txt
 ```
 
-Сервис `train` читает данные, обучает модель, печатает метрики на тестовой выборке, сохраняет `/artifacts/model.pkl` в Docker volume `model-data` и завершается.
+## Данные
 
-Чтобы контейнер увидел ключи, в `compose.train.yaml` для сервиса `train` должен быть смонтирован файл секретов в режиме только для чтения:
+Данные хранятся в S3 (Yandex Cloud Object Storage). Для подключения используются ключи доступа.
 
-```yaml
-services:
-  train:
-    volumes:
-      - ./secretkeys.py:/app/secretkeys.py:ro
-      - model-data:/artifacts
-```
+Файлы с ключами и переменными окружения не добавляются в Git.
 
-### Обучение и FastAPI
+Разбиение на обучающую и тестовую выборки производится по `listing_id` в соотношении 80/20.
+
+## Обучение модели
+
+В качестве основной модели используется RandomForestRegressor, в качестве baseline — медианная стоимость на обучающей выборке.
+
+Предобработка данных и модель объединены в sklearn Pipeline.
+
+## Docker
+
+Запуск обучения:
 
 ```bash
-docker compose up --build
+docker compose -f docker-batch/compose.train.yaml up --build --exit-code-from train
 ```
 
-Файл `compose.yaml` запускает оба сервиса вместе — `train` и `api`. Определение `train` берётся из `compose.train.yaml`, чтобы не дублировать настройки. Оба сервиса подключают один и тот же Docker volume `model-data`: `train` записывает туда `model.pkl`, а `api` читает его оттуда.
-
-Сначала `train` обучает модель и сохраняет `/artifacts/model.pkl` в `model-data`. Когда обучение успешно завершится, запускается `api`. Он подключает `model-data` только для чтения (`:ro`) и при старте загружает Pipeline из этого тома, чтобы отвечать на запросы `POST /predict`.
-
-Когда API запустится, отправьте запросы из другого терминала.
+Запуск обучения и API:
 
 ```bash
-curl -fsS http://127.0.0.1:8000/health
-curl -fsS http://127.0.0.1:8000/predict \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/request.json
+docker compose -f docker-api/compose.yaml up --build
 ```
 
-Swagger UI доступен по адресу `http://127.0.0.1:8000/docs`.
+Обученная модель передается между контейнерами через общий Docker volume.
 
-### Запуск с локальным CSV
+## FastAPI
 
-Если у вас есть копия `data/listings.csv` и S3 недоступен, `read_data` автоматически переключится на локальный файл после ошибки S3. Достаточно, чтобы `data/listings.csv` существовал в контейнере — смонтируйте папку `data/` или скопируйте файл в образ.
+API предоставляет два эндпоинта:
 
-```yaml
-services:
-  train:
-    volumes:
-      - ./data:/app/data:ro
-```
+- `GET /health` — проверка работоспособности.
+- `POST /predict` — прогноз стоимости одной ночи.
 
-## Запуск скриптов без Docker
+Swagger UI: http://localhost:8000/docs
 
-В активированном окружении Python 3.12 запустите обучение и API.
-
-```bash
-python -m pip install -r requirements-train.txt -r requirements-api.txt
-python train.py
-python -m uvicorn app:app --port 8000
-```
-
-`train.py` читает данные из S3, используя ключи из `secretkeys.py`. Если S3 недоступен, а файл `data/listings.csv` есть в корне проекта, `read_data` автоматически переключится на него: выведет причину ошибки и прочитает локальную копию. Отдельный флаг для этого не нужен — достаточно, чтобы `train.py` передавал `local_path`:
-
-```python
-df = read_data(S3_BUCKET, S3_KEY, local_path=Path("data/listings.csv"))
-```
-
-Скрипт сохраняет модель в `artifacts/model.pkl`, и API по умолчанию использует этот же файл.
-
-Для запуска ноутбуков из корня проекта установите `requirements-notebooks.txt` и выполните `jupyter lab`. Ячейки в каждом ноутбуке выполняются сверху вниз.
-
-## Результаты на приложенном CSV
-
-В тесте 4 008 строк от 1 797 объявлений.
-
-| Модель | MAE, GBP | RMSE, GBP | R² |
-| --- | ---: | ---: | ---: |
-| Медиана цены на train | 146,38 | 426,17 | -0,031 |
-| Случайный лес | 91,54 | 391,19 | 0,131 |
-
-Ответ на запрос из `examples/request.json` при обучении на этом CSV.
+Пример ответа:
 
 ```json
-{"predicted_price": 217.95, "currency": "GBP"}
+{
+    "predicted_price": 217.95,
+    "currency": "GBP"
+}
 ```
+
+## MLflow
+
+Для отслеживания экспериментов используется MLflow.
+
+В рамках эксперимента сравниваются две конфигурации Random Forest на одинаковой тестовой выборке.
+
+В MLflow сохраняются параметры, метрики, модели и артефакты экспериментов.
+
+## Тестирование
+
+Тесты проверяют:
+
+- загрузку и подготовку данных;
+- разбиение выборки;
+- работу Pipeline;
+- сохранение и загрузку модели;
+- работу API.
+
+Запуск тестов:
+
+```bash
+python -m pytest -v
+```
+
+## CI
+
+GitHub Actions автоматически запускает тесты при push и pull request.
+
+Результаты проверок доступны во вкладке Actions репозитория.
+
+## Streamlit
+
+Дашборд предназначен для анализа и сравнения результатов инференса на базовой и новой выборках.
+
+Реализованы:
+
+- описательные статистики;
+- сравнение распределений прогнозов;
+- гистограммы и boxplot;
+- метрики MAE, RMSE и R²;
+- таблицы фактических и предсказанных цен;
+- загрузка пользовательских CSV.
+
+Запуск:
+
+```bash
+python -m streamlit run streamlit/streamlit_app.py
+```
+
+По умолчанию используются два среза тестовой выборки за июнь и сентябрь 2026 года.
