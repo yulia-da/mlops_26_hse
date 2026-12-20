@@ -12,7 +12,7 @@ def test_predict(fitted_pipeline, tmp_path, monkeypatch):
     path = tmp_path / "model.pkl"
     save_pipeline(fitted_pipeline, path)
     monkeypatch.setenv("MODEL_PATH", str(path))
-    payload = json.loads((Path(__file__).resolve().parents[1] / "examples/request.json").read_text())
+    payload = json.loads((Path(__file__).resolve().parents[1]/ "docker-api/examples/request.json").read_text())
     with TestClient(app) as client:
         assert client.get("/health").json() == {"status": "ok"}
         response = client.post("/predict", json=payload)
